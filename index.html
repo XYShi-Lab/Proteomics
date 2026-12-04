@@ -109,7 +109,9 @@
           <div class="field"><label for="colPadj">Adjusted p / FDR</label><select id="colPadj"></select></div>
           <div class="field"><label for="colDesc">Description</label><select id="colDesc"></select></div>
           <div class="field"><label for="colName">Entry name</label><select id="colName"></select></div>
+          <div class="field"><label for="colGroup">Curated functional group</label><select id="colGroup"></select></div>
         </div>
+        <p class="hint">A curated group column sets each row’s primary plot category, ahead of GO overlays. Optional “Group color” hex values preserve your table’s colors.</p>
         <label class="check"><input type="checkbox" id="chkNegLog"> p column is already −log10</label>
         <button class="btn small block" id="btnApplyMapping" type="button">Apply mapping</button>
 
@@ -376,9 +378,10 @@
 
       <div class="results-head" id="termResultsHead" hidden>
         <span class="rh-count" id="termCount"></span>
-        <button class="btn small" id="btnAddAllOne" type="button">Add all as one</button>
-        <button class="btn small ghost" id="btnAddAllSep" type="button">Add each</button>
+        <button class="btn small" id="btnAddAllOne" type="button" disabled>Combine selected</button>
+        <button class="btn small ghost" id="btnAddAllSep" type="button" disabled>Add selected</button>
       </div>
+      <p class="hint">Search results are separate GO terms, not a functional category. Select only the intended terms; combining results takes their union, including regulatory processes. For ribosomal membership, use a cellular-component term such as ribosome or cytosolic ribosome.</p>
       <div class="results" id="termResults"><p class="empty">Search a compartment or pathway to overlay it on the plot.</p></div>
 
       <h3 class="sub">Active clusters</h3>
@@ -389,6 +392,8 @@
       </div>
       <p class="hint">Tick two or more clusters and press <b>Group</b> to merge them into one entry sharing a single colour, shape and legend label.</p>
       <div class="clusterlist" id="clusterList"><p class="empty">No clusters yet.</p></div>
+      <p class="hint">Curated table groups take priority. For other overlapping groups, the first visible group supplies the color; use ↑ / ↓ to set that order. Membership in all groups is retained.</p>
+      <div class="notice soft" id="clusterOverlapNotice" hidden></div>
 
       <h3 class="sub">Cluster legend</h3>
       <div class="field">

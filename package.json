@@ -8,6 +8,7 @@
     "build": "node tools/build-single.js",
     "test": "node tests/run.mjs",
     "test:headed": "node tests/run.mjs --headed",
+    "test:go": "node tests/go-assignments.mjs",
     "serve": "python3 -m http.server 8000"
   },
   "devDependencies": {
