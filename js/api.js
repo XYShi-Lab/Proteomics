@@ -244,12 +244,14 @@ window.VP = window.VP || {};
     const hits = [];
     for (const t of lib.terms) {
       if (re.test(t.term)) hits.push(t);
-      if (hits.length >= (limit || 200)) break;
     }
     // Shorter names first: "Mitochondrion" should outrank
     // "Mitochondrion-associated adherens complex".
-    hits.sort((a, b) => a.term.length - b.term.length);
-    return hits;
+    // Rank the entire result set BEFORE limiting it. GMT order is not relevance:
+    // an exact compartment can otherwise disappear behind 60 regulatory terms.
+    const exact = (t) => t.term.replace(/\s*\(GO:\d{7}\)\s*$/i, '').toLowerCase() === q.toLowerCase();
+    hits.sort((a, b) => Number(exact(b)) - Number(exact(a)) || a.term.length - b.term.length || a.term.localeCompare(b.term));
+    return hits.slice(0, limit || 200);
   }
 
   /* --- GO term search (live) --------------------------------------------- */
@@ -347,8 +349,25 @@ window.VP = window.VP || {};
       text = await getText(UNIPROT + '/uniprotkb/stream?query=' + query +
         '&fields=' + fields + '&format=tsv', { timeout: 90000 });
     } catch (e) {
-      text = await getText(UNIPROT + '/uniprotkb/search?query=' + query +
-        '&fields=' + fields + '&format=tsv&size=500', { timeout: 60000 });
+      // A search response is only one page. Truncating it at 500 silently
+      // removes members of broad GO terms whenever the stream endpoint fails.
+      let next = UNIPROT + '/uniprotkb/search?query=' + query +
+        '&fields=' + fields + '&format=tsv&size=500';
+      const pages = [], seen = new Set();
+      while (next) {
+        if (seen.has(next)) throw new ApiError('UniProt repeated a result page; GO membership is incomplete.', 'parse');
+        seen.add(next);
+        const response = await request(next, { timeout: 60000 });
+        const page = await response.text();
+        pages.push(pages.length ? page.split('\n').slice(1).join('\n') : page);
+        const link = response.headers.get('Link') || '';
+        const match = /<([^>]+)>;\s*rel="next"/.exec(link);
+        next = match ? match[1] : '';
+        if (next && !next.startsWith(UNIPROT + '/uniprotkb/search?')) {
+          throw new ApiError('UniProt returned an unexpected result-page URL.', 'parse');
+        }
+      }
+      text = pages.join('\n');
     }
 
     const lines = text.split('\n');

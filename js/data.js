@@ -365,6 +365,8 @@ window.VP = window.VP || {};
 
     return {
       id, gene, desc, name, fc, p, padj,
+      group: headers.findIndex((h) => /^(functional protein group|functional group|curated group)$/i.test(h.trim())),
+      groupColor: headers.findIndex((h) => /^group colou?r$/i.test(h.trim())),
       fcScale, pIsNegLog,
       useAdjusted: padj >= 0,
       comparisons, comparison: comparison ? comparison.name : null,
@@ -487,6 +489,8 @@ window.VP = window.VP || {};
         gene: genes[0] || '',
         name: String(col(r, map.name) || '').trim(),
         desc: String(col(r, map.desc) || '').trim(),
+        curatedGroup: String(col(r, map.group) || '').trim(),
+        groupColor: String(col(r, map.groupColor) || '').trim(),
         fcRaw,
         // xRaw is the fold change as the file reports it; x is what gets
         // plotted, which may carry a centring offset.
