@@ -227,6 +227,7 @@ window.VP = window.VP || {};
     optionList($('#colPadj'), t.headers, m.padj, true);
     optionList($('#colDesc'), t.headers, m.desc, true);
     optionList($('#colName'), t.headers, m.name, true);
+    optionList($('#colGroup'), t.headers, m.group, true);
     $('#colFcScale').value = m.fcScale;
     $('#chkNegLog').checked = !!m.pIsNegLog;
     $('#mappingBlock').hidden = false;
@@ -261,6 +262,7 @@ window.VP = window.VP || {};
     m.id = v('colId'); m.gene = v('colGene'); m.fc = v('colFc');
     m.p = v('colP'); m.padj = v('colPadj');
     m.desc = v('colDesc'); m.name = v('colName');
+    m.group = v('colGroup');
     m.fcScale = $('#colFcScale').value;
     m.pIsNegLog = $('#chkNegLog').checked;
   }
@@ -300,8 +302,10 @@ window.VP = window.VP || {};
     $('#inpYLabel').value = yl;
 
     applyCentring();
+    syncCuratedClusters();
     applyClusters();
     recompute();
+    renderClusterList();
 
     $('#emptyState').hidden = true;
     $('#rdTotal').textContent = ds.records.length.toLocaleString();
@@ -558,6 +562,8 @@ window.VP = window.VP || {};
       shape: spec.shape || style.shape,
       visible: true,
       source: spec.source || '',
+      members: spec.members || [],
+      termId: spec.termId || '',
       total: spec.total != null ? spec.total : (spec.genes ? spec.genes.size : 0),
       matched: 0,
       selected: false,
@@ -577,6 +583,8 @@ window.VP = window.VP || {};
   }
 
   function memberOf(cluster, r) {
+    // Curated categories belong to rows, not the union of their gene aliases.
+    if (cluster.curatedGroup) return r.curatedGroup === cluster.curatedGroup;
     for (const g of r.genes) if (cluster.genes.has(g.toUpperCase())) return true;
     if (cluster.accessions.size) {
       for (const id of r.ids) {
@@ -585,6 +593,31 @@ window.VP = window.VP || {};
     }
     if (r.name && cluster.genes.has(r.name.toUpperCase().replace(/_[A-Z0-9]+$/, ''))) return true;
     return false;
+  }
+
+  function syncCuratedClusters() {
+    if (!state.dataset) return; // A format can be loaded before its data file.
+    const groups = new Map();
+    for (const r of state.records) {
+      if (!r.curatedGroup) continue;
+      if (!groups.has(r.curatedGroup)) groups.set(r.curatedGroup, []);
+      groups.get(r.curatedGroup).push(r);
+    }
+    const old = new Map(state.clusters.filter((c) => c.curatedGroup).map((c) => [c.curatedGroup, c]));
+    state.clusters = state.clusters.filter((c) => !c.curatedGroup);
+    const curated = [];
+    for (const [name, records] of groups) {
+      const style = CLUSTER_STYLES[curated.length % CLUSTER_STYLES.length];
+      const c = old.get(name) || {
+        id: 'c' + (++clusterSeq), name, curatedGroup: name,
+        color: /^#[0-9a-f]{6}$/i.test(records[0].groupColor) ? records[0].groupColor : style.color,
+        shape: style.shape, visible: true, muted: false, selected: false,
+        genes: new Set(), accessions: new Set(), source: 'Curated table', matched: 0,
+      };
+      c.total = records.length;
+      curated.push(c);
+    }
+    state.clusters = curated.concat(state.clusters);
   }
 
   function applyClusters() {
@@ -602,7 +635,6 @@ window.VP = window.VP || {};
         else if (r.cls === 'down') c.down++;
       }
     }
-
     for (const c of state.clusters) {
       c.matched = c.muted ? c.matched : 0;
       if (!c.muted) { c.up = 0; c.down = 0; }
@@ -616,6 +648,14 @@ window.VP = window.VP || {};
         else if (r.cls === 'down') c.down++;
       }
     }
+    let overlaps = 0;
+    for (const r of state.records) {
+      if (!r.clusters) continue;
+      // Preserve every GO membership; only the displayed color is prioritized.
+      r.clusters.sort((a, b) => Number(!!b.curatedGroup) - Number(!!a.curatedGroup));
+      if (r.clusters.length > 1) overlaps++;
+    }
+    notice('clusterOverlapNotice', overlaps ? overlaps + ' protein(s) match multiple visible groups. Their color follows the priority described above; it is not an exclusive GO assignment.' : '');
   }
 
   function updateGroupBar() {
@@ -629,6 +669,10 @@ window.VP = window.VP || {};
   function groupSelected(name) {
     const sel = state.clusters.filter((c) => c.selected);
     if (sel.length < 2) return;
+    if (sel.some((c) => c.curatedGroup)) {
+      toast('Edit curated categories in the input table to combine them.', '', 'Curated table groups');
+      return;
+    }
     const genes = new Set(), accessions = new Set();
     for (const c of sel) {
       c.genes.forEach((g) => genes.add(g));
@@ -645,8 +689,8 @@ window.VP = window.VP || {};
       visible: true,
       selected: false,
       muted: sel.some((c) => c.muted) && sel.every((c) => c.muted),
-      source: sel.length + ' terms',
-      members: sel.map((c) => c.name),
+      source: Array.from(new Set(sel.map((c) => c.source).filter(Boolean))).join('; '),
+      members: sel.flatMap((c) => c.members && c.members.length ? c.members : [c.name]),
       total: genes.size,
       matched: 0,
     };
@@ -729,6 +773,21 @@ window.VP = window.VP || {};
       row.appendChild(del);
       row.appendChild(shapeSel);
       row.appendChild(meta);
+      const order = el('div', { class: 'cl-order' });
+      [-1, 1].forEach((delta) => {
+        const at = state.clusters.indexOf(c);
+        const move = el('button', { class: 'icon-btn', type: 'button', text: delta < 0 ? '↑' : '↓',
+          title: delta < 0 ? 'Raise color priority' : 'Lower color priority',
+          disabled: !!c.curatedGroup || at + delta < 0 || at + delta >= state.clusters.length || !!state.clusters[at + delta].curatedGroup });
+        move.addEventListener('click', () => {
+          const i = state.clusters.indexOf(c);
+          state.clusters.splice(i, 1);
+          state.clusters.splice(i + delta, 0, c);
+          applyClusters(); recompute(); renderClusterList();
+        });
+        order.appendChild(move);
+      });
+      row.appendChild(order);
       box.appendChild(row);
     });
     enhanceColorInputs(box);
@@ -1661,9 +1720,21 @@ window.VP = window.VP || {};
 
   /* ======================= GO term search ======================= */
 
+  let termSearchSeq = 0;
+  let addingTerms = false;
+  function updateTermSelection() {
+    const n = state.termHits.filter((it) => it.selected).length;
+    $('#btnAddAllOne').disabled = addingTerms || !n;
+    $('#btnAddAllSep').disabled = addingTerms || !n;
+  }
+
   async function searchTerms() {
     const q = $('#inpTermSearch').value.trim();
     if (!q) return;
+    const request = ++termSearchSeq;
+    state.termHits = [];
+    updateTermSelection();
+    $('#termResultsHead').hidden = true;
     const box = clear($('#termResults'));
     box.appendChild(el('p', { class: 'empty', text: 'Searching…' }));
     notice('clusterNotice', '');
@@ -1692,6 +1763,7 @@ window.VP = window.VP || {};
         }));
       }
 
+      if (request !== termSearchSeq) return;
       clear(box);
       state.termHits = items;
       const head = $('#termResultsHead');
@@ -1703,8 +1775,12 @@ window.VP = window.VP || {};
       head.hidden = false;
       $('#termCount').textContent = items.length + ' result' + (items.length === 1 ? '' : 's');
       items.forEach((it) => {
+        const pick = el('input', { type: 'checkbox', class: 'term-pick', title: 'Select this GO term' });
+        pick.addEventListener('click', (e) => e.stopPropagation());
+        pick.addEventListener('change', () => { it.selected = pick.checked; updateTermSelection(); });
         const add = el('button', { class: 'term-add', text: '+', title: 'Overlay on plot' });
         const row = el('div', { class: 'term' }, [
+          pick,
           el('div', { class: 'term-body' }, [
             el('div', { class: 'term-name', text: it.title }),
             el('div', { class: 'term-meta', text: it.meta }),
@@ -1715,7 +1791,7 @@ window.VP = window.VP || {};
           add.disabled = true;
           try {
             if (it.genes) {
-              addCluster({ name: it.title, genes: it.genes, total: it.genes.size, source: it.source });
+              addCluster({ name: it.title, genes: it.genes, total: it.genes.size, source: it.source, members: [it.title], termId: it.key });
             } else {
               add.textContent = '…';
               const taxon = (VP.api.ORGANISMS.find((o) => o.id === state.organism) || {}).taxon;
@@ -1723,6 +1799,7 @@ window.VP = window.VP || {};
               addCluster({
                 name: it.title, genes: members.genes, accessions: members.accessions,
                 total: members.n, source: 'UniProt',
+                members: [it.title], termId: it.goId,
               });
             }
           } catch (err) {
@@ -1734,10 +1811,11 @@ window.VP = window.VP || {};
           }
         };
         add.addEventListener('click', (e) => { e.stopPropagation(); go(); });
-        row.addEventListener('click', go);
+        row.addEventListener('click', () => { pick.checked = !pick.checked; it.selected = pick.checked; updateTermSelection(); });
         box.appendChild(row);
       });
     } catch (err) {
+      if (request !== termSearchSeq) return;
       clear(box).appendChild(el('p', { class: 'empty', text: 'Search failed.' }));
       notice('clusterNotice', U.escapeHtml(err.message), 'error');
     }
@@ -1751,41 +1829,46 @@ window.VP = window.VP || {};
     return { genes: m.genes, accessions: m.accessions, total: m.n, source: 'UniProt' };
   }
 
-  /** One click: take every term the search returned. */
+  /** A keyword match is not GO ancestry: union only explicitly selected terms. */
   async function addAllHits(asOne) {
-    const hits = state.termHits || [];
+    if (addingTerms) return;
+    const hits = state.termHits.filter((it) => it.selected);
     if (!hits.length) return;
+    addingTerms = true;
     const btns = [$('#btnAddAllOne'), $('#btnAddAllSep')];
     btns.forEach((b) => { b.disabled = true; });
-    const label = asOne ? 'Add all as one' : 'Add each';
     let done = 0, failed = 0;
     try {
       const genes = new Set(), accessions = new Set();
+      const members = [], sources = new Set();
       for (const it of hits) {
         try {
           const r = await resolveHit(it);
           if (asOne) {
             r.genes.forEach((g) => genes.add(g));
             r.accessions.forEach((a) => accessions.add(a));
+            members.push(it.title);
+            sources.add(r.source);
           } else {
-            addCluster({ name: it.title, genes: r.genes, accessions: r.accessions, total: r.total, source: r.source }, true);
+            addCluster({ name: it.title, genes: r.genes, accessions: r.accessions, total: r.total, source: r.source, members: [it.title], termId: it.key }, true);
           }
           done++;
           btns[asOne ? 0 : 1].textContent = done + '/' + hits.length + '\u2026';
         } catch (err) { failed++; }
       }
-      if (asOne && genes.size) {
-        const q = $('#inpTermSearch').value.trim();
+      if (asOne && (genes.size || accessions.size)) {
         addCluster({
-          name: q ? q + ' (' + done + ' terms)' : done + ' terms',
+          name: done === 1 ? members[0] : 'Union of ' + done + ' selected GO terms',
           genes, accessions, total: genes.size,
-          source: done + ' terms',
+          source: Array.from(sources).join('; '), members,
         }, true);
       }
       renderClusterList();
       toast(done + ' term(s) added' + (failed ? ', ' + failed + ' failed' : '') + '.', failed ? '' : 'ok', 'Clusters');
     } finally {
-      btns.forEach((b, i) => { b.disabled = false; b.textContent = i === 0 ? 'Add all as one' : 'Add each'; });
+      addingTerms = false;
+      btns.forEach((b, i) => { b.textContent = i === 0 ? 'Combine selected' : 'Add selected'; });
+      updateTermSelection();
     }
   }
 
@@ -1855,13 +1938,14 @@ window.VP = window.VP || {};
     const rows = [['protein_id', 'gene', 'entry_name', 'description', 'fold_change_raw',
       'log2_fold_change_uncentred', 'log2_fold_change_plotted', 'centring_offset',
       'p_value', 'adjusted_p_value', 'neg_log10_p_used',
-      'classification', 'labelled', 'clusters']];
+      'classification', 'labelled', 'clusters', 'curated_group', 'displayed_group']];
     for (const r of state.records) {
       if (onlySig && r.cls === 'ns') continue;
       rows.push([
         r.ids.join(';'), r.genes.join(';'), r.name, r.desc,
         r.fcRaw, r.xRaw, r.x, state.centreOffset, r.p, r.padj, r.y, r.cls,
         r.labelled ? 'yes' : '', r.clusters ? r.clusters.map((c) => c.name).join(';') : '',
+        r.curatedGroup || '', r.clusters && r.clusters.length ? r.clusters[0].name : '',
       ]);
     }
     U.downloadText(U.toCsv(rows), figureName('').replace(/\.$/, '') + (onlySig ? '_significant.csv' : '_all.csv'), 'text/csv');
@@ -1892,6 +1976,7 @@ window.VP = window.VP || {};
       clusters: state.clusters.map((c) => ({
         name: c.name, color: c.color, shape: c.shape, visible: c.visible, muted: !!c.muted,
         source: c.source, genes: Array.from(c.genes), accessions: Array.from(c.accessions),
+        members: c.members || [], termId: c.termId || '', curatedGroup: c.curatedGroup || '',
       })),
     };
   }
@@ -1914,6 +1999,7 @@ window.VP = window.VP || {};
         state.clusters = d.clusters.map((c, i) => ({
           id: 'c' + (++clusterSeq), name: c.name, color: c.color, shape: c.shape,
           visible: c.visible !== false, muted: !!c.muted, source: c.source || 'restored',
+          members: c.members || [], termId: c.termId || '', curatedGroup: c.curatedGroup || '',
           genes: new Set(c.genes || []), accessions: new Set(c.accessions || []),
           total: (c.genes || []).length, matched: 0,
         }));
@@ -1925,6 +2011,7 @@ window.VP = window.VP || {};
       syncControlsFromState();
       applyCentring();
       applyList(false);
+      syncCuratedClusters();
       applyClusters();
       recompute();
       renderClusterList();

@@ -190,8 +190,26 @@ highlighting keeps that colour.
 *mitochondrial matrix* and *mitochondrial inner membrane* are largely the same
 proteins. Tick two or more clusters and press **Group** to merge them into a
 single entry: the union of their genes, under one name, one colour, one marker
-shape and one legend row. Cluster names are editable in place, and **Add all as
-one** takes every hit a search returned in a single click.
+shape and one legend row. Cluster names are editable in place. In search results,
+tick the intended terms and choose **Combine selected** or **Add selected**;
+the **+** button adds just that term. A keyword search is not an ontology branch:
+“ribosome” can also match processes that regulate or assemble ribosomes.
+Exact term names rank before other matches, even in large libraries. Combined
+groups retain their source libraries and constituent terms in saved formats.
+
+**Primary category and overlaps.** GO memberships can overlap and mix location
+with function. The first visible cluster supplies a point’s color; use the
+**↑ / ↓** controls to change that priority. An overlap notice flags proteins in
+multiple groups. Switching to UniProt does not make the categories exclusive.
+
+For curated assignments, include a **Functional protein group**, **Functional
+group**, or **Curated group** column in the input CSV/XLSX (or select it under
+column mapping). These row-specific groups take priority over GO overlays,
+including when restoring an older PNG format. An optional **Group color** column
+accepts `#RRGGBB` values. Curated groups can be styled, hidden, or removed like
+other clusters; edit the table to combine their categories. CSV exports report
+both the displayed group and all matching memberships. No primary function is
+inferred from the order of unrelated GO search results.
 
 **Outlines.** A dot outline (width and colour) can be applied to every point
 from either the GO panel or the Style panel — the two controls drive the same

@@ -21,7 +21,7 @@ const HEADED = process.argv.includes('--headed');
 
 /* --- Playwright, wherever it lives ------------------------------------- */
 let chromium;
-for (const spec of ['playwright', '/opt/node22/lib/node_modules/playwright/index.mjs']) {
+for (const spec of [process.env.PLAYWRIGHT_MODULE, 'playwright', '/opt/node22/lib/node_modules/playwright/index.mjs'].filter(Boolean)) {
   try { ({ chromium } = await import(spec)); break; } catch { /* try next */ }
 }
 if (!chromium) {
@@ -68,7 +68,7 @@ const GMT = [
   ['nucleolus (GO:0005730)', '', 'NPM1', 'NCL', 'FBL', 'NOP56', 'NOP58', 'DDX21', 'XRN2', 'UBTF'],
 ].map((a) => a.join('\t')).join('\n');
 
-const browser = await chromium.launch({ headless: !HEADED, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ headless: !HEADED, channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({
   viewport: { width: 1680, height: 1050 },
   acceptDownloads: true,
