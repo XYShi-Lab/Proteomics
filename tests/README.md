@@ -3,6 +3,7 @@
 ```bash
 node tests/run.mjs            # headless
 node tests/run.mjs --headed   # watch it
+node tests/go-assignments.mjs # GO selection, curated categories, UniProt paging
 ```
 
 Needs Playwright with Chromium:
@@ -35,6 +36,17 @@ download → parse → enrich → table → network chain still executes.
 | degraded paths | a blocked service throws a typed error with a readable message |
 
 It also fails on **any** uncaught page error.
+
+The GO assignment suite tests both `index.html` and the regenerated single-file
+bundle. It checks ranking before the result limit, explicit term selection,
+source provenance, row-specific curated groups, overlap priority controls,
+format round trips, and UniProt pagination after a failed stream request.
+Optional `CURATED_CSV_PATH` and `ORIGINAL_PNG_PATH` environment variables run a
+private table against a saved figure's settings without committing those inputs.
+`AUDIT_OUTPUT` writes the resulting row assignments as JSON.
+
+Both suites accept `PLAYWRIGHT_MODULE` (an installed module's path) and
+`PLAYWRIGHT_CHANNEL=chrome` to use an existing local test runtime.
 
 ## Writing more
 
