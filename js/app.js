@@ -564,6 +564,7 @@ window.VP = window.VP || {};
       source: spec.source || '',
       members: spec.members || [],
       termId: spec.termId || '',
+      manualGroup: !!spec.manualGroup,
       total: spec.total != null ? spec.total : (spec.genes ? spec.genes.size : 0),
       matched: 0,
       selected: false,
@@ -585,6 +586,7 @@ window.VP = window.VP || {};
   function memberOf(cluster, r) {
     // Curated categories belong to rows, not the union of their gene aliases.
     if (cluster.curatedGroup) return r.curatedGroup === cluster.curatedGroup;
+    if ((cluster.curatedGroups || []).includes(r.curatedGroup)) return true;
     for (const g of r.genes) if (cluster.genes.has(g.toUpperCase())) return true;
     if (cluster.accessions.size) {
       for (const id of r.ids) {
@@ -593,6 +595,11 @@ window.VP = window.VP || {};
     }
     if (r.name && cluster.genes.has(r.name.toUpperCase().replace(/_[A-Z0-9]+$/, ''))) return true;
     return false;
+  }
+
+  function clusterPriority(c) {
+    // A deliberate combination is a display choice, never an inferred category.
+    return c.manualGroup ? 2 : c.curatedGroup ? 1 : 0;
   }
 
   function syncCuratedClusters() {
@@ -606,7 +613,9 @@ window.VP = window.VP || {};
     const old = new Map(state.clusters.filter((c) => c.curatedGroup).map((c) => [c.curatedGroup, c]));
     state.clusters = state.clusters.filter((c) => !c.curatedGroup);
     const curated = [];
+    const combined = new Set(state.clusters.flatMap(c => c.curatedGroups || []));
     for (const [name, records] of groups) {
+      if (combined.has(name)) continue;
       const style = CLUSTER_STYLES[curated.length % CLUSTER_STYLES.length];
       const c = old.get(name) || {
         id: 'c' + (++clusterSeq), name, curatedGroup: name,
@@ -622,6 +631,14 @@ window.VP = window.VP || {};
 
   function applyClusters() {
     for (const r of state.records) { r.clusters = null; r.muted = false; }
+    for (const c of state.clusters) {
+      if (!(c.curatedGroups || []).length) continue;
+      // Keep row-scoped categories separate from identifier-based library sets.
+      // Shared aliases must not add rows from an unselected table category.
+      const libraryOnly = { genes: c.genes, accessions: c.accessions };
+      c.total = Math.max(c.genes.size, c.accessions.size) + state.records.filter(r =>
+        c.curatedGroups.includes(r.curatedGroup) && !memberOf(libraryOnly, r)).length;
+    }
 
     // Muted first, so an explicit highlight can override it below.
     for (const c of state.clusters) {
@@ -652,7 +669,7 @@ window.VP = window.VP || {};
     for (const r of state.records) {
       if (!r.clusters) continue;
       // Preserve every GO membership; only the displayed color is prioritized.
-      r.clusters.sort((a, b) => Number(!!b.curatedGroup) - Number(!!a.curatedGroup));
+      r.clusters.sort((a, b) => clusterPriority(b) - clusterPriority(a));
       if (r.clusters.length > 1) overlaps++;
     }
     notice('clusterOverlapNotice', overlaps ? overlaps + ' protein(s) match multiple visible groups. Their color follows the priority described above; it is not an exclusive GO assignment.' : '');
@@ -662,21 +679,20 @@ window.VP = window.VP || {};
     const n = state.clusters.filter((c) => c.selected).length;
     const btn = $('#btnGroupSelected');
     btn.disabled = n < 2;
-    btn.textContent = n >= 2 ? 'Group ' + n : 'Group';
+    btn.textContent = n >= 2 ? 'Combine ' + n + ' clusters' : 'Combine clusters';
   }
 
   /** Merge the ticked clusters into one entry with a single colour and shape. */
   function groupSelected(name) {
     const sel = state.clusters.filter((c) => c.selected);
     if (sel.length < 2) return;
-    if (sel.some((c) => c.curatedGroup)) {
-      toast('Edit curated categories in the input table to combine them.', '', 'Curated table groups');
-      return;
-    }
     const genes = new Set(), accessions = new Set();
+    const curatedGroups = new Set();
     for (const c of sel) {
       c.genes.forEach((g) => genes.add(g));
       c.accessions.forEach((a) => accessions.add(a));
+      if (c.curatedGroup) curatedGroups.add(c.curatedGroup);
+      (c.curatedGroups || []).forEach(g => curatedGroups.add(g));
     }
     const first = sel[0];
     const at = state.clusters.indexOf(first);
@@ -684,6 +700,7 @@ window.VP = window.VP || {};
       id: 'c' + (++clusterSeq),
       name: (name && name.trim()) || 'Group of ' + sel.length,
       genes, accessions,
+      curatedGroups: Array.from(curatedGroups), manualGroup: true,
       color: first.color,
       shape: first.shape,
       visible: true,
@@ -762,6 +779,7 @@ window.VP = window.VP || {};
         class: 'cluster-meta',
         title: c.members ? c.members.join('\n') : '',
         text: c.matched + ' / ' + c.total + ' in data' +
+          (c.manualGroup ? ' \u00b7 combined display group' : '') +
           (c.muted ? ' \u00b7 greyed out' : '') + (c.source ? ' \u00b7 ' + c.source : ''),
       });
 
@@ -776,13 +794,15 @@ window.VP = window.VP || {};
       const order = el('div', { class: 'cl-order' });
       [-1, 1].forEach((delta) => {
         const at = state.clusters.indexOf(c);
+        let target = at + delta;
+        while (target >= 0 && target < state.clusters.length && clusterPriority(state.clusters[target]) !== clusterPriority(c)) target += delta;
         const move = el('button', { class: 'icon-btn', type: 'button', text: delta < 0 ? '↑' : '↓',
           title: delta < 0 ? 'Raise color priority' : 'Lower color priority',
-          disabled: !!c.curatedGroup || at + delta < 0 || at + delta >= state.clusters.length || !!state.clusters[at + delta].curatedGroup });
+          disabled: !!c.curatedGroup || target < 0 || target >= state.clusters.length });
         move.addEventListener('click', () => {
           const i = state.clusters.indexOf(c);
           state.clusters.splice(i, 1);
-          state.clusters.splice(i + delta, 0, c);
+          state.clusters.splice(target, 0, c);
           applyClusters(); recompute(); renderClusterList();
         });
         order.appendChild(move);
@@ -1861,6 +1881,7 @@ window.VP = window.VP || {};
           name: done === 1 ? members[0] : 'Union of ' + done + ' selected GO terms',
           genes, accessions, total: genes.size,
           source: Array.from(sources).join('; '), members,
+          manualGroup: done > 1,
         }, true);
       }
       renderClusterList();
@@ -1977,6 +1998,7 @@ window.VP = window.VP || {};
         name: c.name, color: c.color, shape: c.shape, visible: c.visible, muted: !!c.muted,
         source: c.source, genes: Array.from(c.genes), accessions: Array.from(c.accessions),
         members: c.members || [], termId: c.termId || '', curatedGroup: c.curatedGroup || '',
+        curatedGroups: c.curatedGroups || [], manualGroup: !!c.manualGroup,
       })),
     };
   }
@@ -2000,6 +2022,8 @@ window.VP = window.VP || {};
           id: 'c' + (++clusterSeq), name: c.name, color: c.color, shape: c.shape,
           visible: c.visible !== false, muted: !!c.muted, source: c.source || 'restored',
           members: c.members || [], termId: c.termId || '', curatedGroup: c.curatedGroup || '',
+          curatedGroups: Array.isArray(c.curatedGroups) ? c.curatedGroups.filter(g => typeof g === 'string' && g) : [],
+          manualGroup: !!c.manualGroup,
           genes: new Set(c.genes || []), accessions: new Set(c.accessions || []),
           total: (c.genes || []).length, matched: 0,
         }));
