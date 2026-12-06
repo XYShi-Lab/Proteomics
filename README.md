@@ -188,18 +188,26 @@ highlighting keeps that colour.
 
 **Grouping.** Related terms are usually redundant — *mitochondrion*,
 *mitochondrial matrix* and *mitochondrial inner membrane* are largely the same
-proteins. Tick two or more clusters and press **Group** to merge them into a
-single entry: the union of their genes, under one name, one colour, one marker
+proteins. Tick two or more active clusters and press **Combine clusters** to merge them into a
+single entry: the union of their memberships, under one name, one colour, one marker
 shape and one legend row. Cluster names are editable in place. In search results,
 tick the intended terms and choose **Combine selected** or **Add selected**;
 the **+** button adds just that term. A keyword search is not an ontology branch:
 “ribosome” can also match processes that regulate or assemble ribosomes.
 Exact term names rank before other matches, even in large libraries. Combined
 groups retain their source libraries and constituent terms in saved formats.
+You can combine library clusters, imported table categories, or both. For example,
+combine preribosome and ribosome into “Ribosomal and preribosomal proteins”, then
+change the combined row’s colour and marker shape. Original table categories
+remain unchanged, and combined table groups still match rows by category rather
+than spreading membership through shared gene aliases. Explicit combinations
+take display priority over their members’ other categories.
 
 **Primary category and overlaps.** GO memberships can overlap and mix location
-with function. The first visible cluster supplies a point’s color; use the
-**↑ / ↓** controls to change that priority. An overlap notice flags proteins in
+with function. Explicitly combined display groups take priority, followed by
+curated table groups, then other GO overlays. Within the same priority, the
+first visible cluster supplies a point’s color; use **↑ / ↓** to change that
+order. An overlap notice flags proteins in
 multiple groups. Switching to UniProt does not make the categories exclusive.
 
 For curated assignments, include a **Functional protein group**, **Functional
@@ -207,7 +215,7 @@ group**, or **Curated group** column in the input CSV/XLSX (or select it under
 column mapping). These row-specific groups take priority over GO overlays,
 including when restoring an older PNG format. An optional **Group color** column
 accepts `#RRGGBB` values. Curated groups can be styled, hidden, or removed like
-other clusters; edit the table to combine their categories. CSV exports report
+other clusters, or explicitly combined in the GO panel. CSV exports report
 both the displayed group and all matching memberships. No primary function is
 inferred from the order of unrelated GO search results.
 
