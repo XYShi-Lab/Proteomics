@@ -378,6 +378,8 @@
 
       <div class="results-head" id="termResultsHead" hidden>
         <span class="rh-count" id="termCount"></span>
+        <button class="btn small ghost" id="btnSelectAllTerms" type="button" disabled>Select all</button>
+        <button class="btn small ghost" id="btnUnselectAllTerms" type="button" disabled>Unselect all</button>
         <button class="btn small" id="btnAddAllOne" type="button" disabled>Combine selected</button>
         <button class="btn small ghost" id="btnAddAllSep" type="button" disabled>Add selected</button>
       </div>
@@ -385,6 +387,7 @@
       <div class="results" id="termResults"><p class="empty">Search a compartment or pathway to overlay it on the plot.</p></div>
 
       <h3 class="sub">Active clusters</h3>
+      <button class="btn small ghost" id="btnClearClusters" type="button" disabled title="Remove all active cluster overlays; keep the loaded data and original table categories">Clear all clusters</button>
       <div class="group-bar">
         <input type="text" id="inpGroupName" placeholder="Group name (optional)">
         <button class="btn small" id="btnGroupSelected" type="button" disabled>Combine clusters</button>

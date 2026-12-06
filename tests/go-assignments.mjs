@@ -75,6 +75,12 @@ try {
     await page.click('#btnTermSearch');
     await page.waitForFunction(()=>VP.state.termHits.length===60);
     check('bulk union requires explicit selection',await page.locator('#btnAddAllOne').isDisabled());
+    const initialClusterCount = await page.evaluate(()=>VP.state.clusters.length);
+    await page.click('#btnSelectAllTerms');
+    check('Select all checks every displayed library result without adding clusters',await page.evaluate(n=>VP.state.termHits.every(it=>it.selected)&&Array.from(document.querySelectorAll('.term-pick')).every(el=>el.checked)&&VP.state.clusters.length===n,initialClusterCount));
+    check('selection buttons precede Combine selected on the same row',await page.evaluate(()=>{const buttons=['btnSelectAllTerms','btnUnselectAllTerms','btnAddAllOne'].map(id=>document.getElementById(id).getBoundingClientRect());return buttons.every(b=>Math.abs(b.top-buttons[0].top)<1)&&buttons[0].right<=buttons[1].left&&buttons[1].right<=buttons[2].left;}));
+    await page.click('#btnUnselectAllTerms');
+    check('Unselect all clears every checkbox and disables bulk addition',await page.evaluate(()=>VP.state.termHits.every(it=>!it.selected)&&Array.from(document.querySelectorAll('.term-pick')).every(el=>!el.checked))&&await page.locator('#btnAddAllOne').isDisabled()&&await page.locator('#btnAddAllSep').isDisabled());
     await page.locator('.term-pick').first().check();
     await page.click('#btnAddAllOne');
     await page.waitForFunction(()=>VP.state.clusters.some(c=>c.name==='ribosome (GO:0005840)'));
@@ -176,6 +182,22 @@ try {
     await page.click('#btnGroupSelected');
     grouped=await groupAudit();
     check('library and table groups can combine while other categories stay unchanged',[0,1,2,3,6].every(i=>grouped[i].group==='Mixed sources')&&[4,5].every(i=>grouped[i].group===grouped[i].original));
+
+    const beforeClear = await page.evaluate(()=>({table:VP.state.table, records:VP.state.records.map(r=>({gene:r.genes,group:r.curatedGroup,x:r.x,p:r.p,cls:r.cls})),thresholds:VP.state.thresholds}));
+    await page.locator('.cl-mute').last().click();
+    await page.locator('.cl-vis').first().click();
+    await page.evaluate(()=>VP.state.enrich.annotated.add('test-overlay'));
+    await page.click('#btnClearClusters');
+    check('one click clears combined, curated, hidden and muted overlays',await page.evaluate(()=>VP.state.clusters.length===0&&VP.state.records.every(r=>!r.clusters&&!r.muted)));
+    check('clearing resets cluster controls and enrichment overlay selection',await page.locator('#btnClearClusters').isDisabled()&&await page.locator('#btnGroupSelected').isDisabled()&&await page.evaluate(()=>VP.state.enrich.annotated.size===0&&document.querySelector('#clusterOverlapNotice').hidden));
+    const afterClear = await page.evaluate(()=>({table:VP.state.table, records:VP.state.records.map(r=>({gene:r.genes,group:r.curatedGroup,x:r.x,p:r.p,cls:r.cls})),thresholds:VP.state.thresholds}));
+    check('clearing preserves input data, original categories and thresholds',JSON.stringify(beforeClear)===JSON.stringify(afterClear));
+    await page.fill('#inpTermSearch','preribosome');
+    await page.click('#btnTermSearch');
+    await page.waitForFunction(()=>VP.state.termHits.length===1);
+    await page.locator('.term-add').click();
+    await page.waitForFunction(()=>VP.state.clusters.length===1);
+    check('clusters can be added again after clearing',await page.locator('#btnClearClusters').isEnabled());
 
     // Uncurated rows still use explicit order, which can now be changed in the UI.
     await upload('uncurated.csv','Gene names,Fold change ratio,P value\nPRKDC,2,0.001');
