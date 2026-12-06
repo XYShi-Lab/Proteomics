@@ -678,6 +678,7 @@ window.VP = window.VP || {};
   function updateGroupBar() {
     const n = state.clusters.filter((c) => c.selected).length;
     const btn = $('#btnGroupSelected');
+    $('#btnClearClusters').disabled = state.clusters.length === 0;
     btn.disabled = n < 2;
     btn.textContent = n >= 2 ? 'Combine ' + n + ' clusters' : 'Combine clusters';
   }
@@ -1744,6 +1745,8 @@ window.VP = window.VP || {};
   let addingTerms = false;
   function updateTermSelection() {
     const n = state.termHits.filter((it) => it.selected).length;
+    $('#btnSelectAllTerms').disabled = addingTerms || n === state.termHits.length;
+    $('#btnUnselectAllTerms').disabled = addingTerms || !n;
     $('#btnAddAllOne').disabled = addingTerms || !n;
     $('#btnAddAllSep').disabled = addingTerms || !n;
   }
@@ -1834,6 +1837,7 @@ window.VP = window.VP || {};
         row.addEventListener('click', () => { pick.checked = !pick.checked; it.selected = pick.checked; updateTermSelection(); });
         box.appendChild(row);
       });
+      updateTermSelection();
     } catch (err) {
       if (request !== termSearchSeq) return;
       clear(box).appendChild(el('p', { class: 'empty', text: 'Search failed.' }));
@@ -1855,6 +1859,7 @@ window.VP = window.VP || {};
     const hits = state.termHits.filter((it) => it.selected);
     if (!hits.length) return;
     addingTerms = true;
+    updateTermSelection();
     const btns = [$('#btnAddAllOne'), $('#btnAddAllSep')];
     btns.forEach((b) => { b.disabled = true; });
     let done = 0, failed = 0;
@@ -2564,11 +2569,26 @@ window.VP = window.VP || {};
     document.querySelectorAll('#termQuickPicks .chip').forEach((c) => {
       c.addEventListener('click', () => { $('#inpTermSearch').value = c.textContent; searchTerms(); });
     });
+    const selectAllTerms = (selected) => {
+      state.termHits.forEach((it) => { it.selected = selected; });
+      document.querySelectorAll('#termResults .term-pick').forEach((pick) => { pick.checked = selected; });
+      updateTermSelection();
+    };
+    $('#btnSelectAllTerms').addEventListener('click', () => selectAllTerms(true));
+    $('#btnUnselectAllTerms').addEventListener('click', () => selectAllTerms(false));
     $('#btnAddAllOne').addEventListener('click', () => addAllHits(true));
     $('#btnAddAllSep').addEventListener('click', () => addAllHits(false));
     $('#btnGroupSelected').addEventListener('click', () => {
       groupSelected($('#inpGroupName').value);
       $('#inpGroupName').value = '';
+    });
+    $('#btnClearClusters').addEventListener('click', () => {
+      state.clusters = [];
+      state.enrich.annotated.clear();
+      $('#inpGroupName').value = '';
+      applyClusters(); recompute(); renderClusterList();
+      renderEnrichTable(); renderNetwork(); render();
+      toast('All cluster overlays cleared. Your loaded data is unchanged.', 'ok');
     });
     $('#btnSelectAllClusters').addEventListener('click', () => {
       const all = state.clusters.every((c) => c.selected);
