@@ -674,13 +674,15 @@ input[type="range"]::-moz-range-thumb {
 .term-add:hover { background: rgba(232,163,60,.16); border-color: var(--amber-d); }
 
 .results-head {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 1fr;
+  align-items: stretch;
   gap: 6px;
   margin-top: 8px;
 }
+.results-head .btn.small { padding: 5px 4px; }
 .rh-count {
-  flex: 1 1 auto;
+  grid-column: 1 / -1;
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--fg-dim);
@@ -1808,6 +1810,8 @@ kbd {
 
       <div class="results-head" id="termResultsHead" hidden>
         <span class="rh-count" id="termCount"></span>
+        <button class="btn small ghost" id="btnSelectAllTerms" type="button" disabled>Select all</button>
+        <button class="btn small ghost" id="btnUnselectAllTerms" type="button" disabled>Unselect all</button>
         <button class="btn small" id="btnAddAllOne" type="button" disabled>Combine selected</button>
         <button class="btn small ghost" id="btnAddAllSep" type="button" disabled>Add selected</button>
       </div>
@@ -1815,6 +1819,7 @@ kbd {
       <div class="results" id="termResults"><p class="empty">Search a compartment or pathway to overlay it on the plot.</p></div>
 
       <h3 class="sub">Active clusters</h3>
+      <button class="btn small ghost" id="btnClearClusters" type="button" disabled title="Remove all active cluster overlays; keep the loaded data and original table categories">Clear all clusters</button>
       <div class="group-bar">
         <input type="text" id="inpGroupName" placeholder="Group name (optional)">
         <button class="btn small" id="btnGroupSelected" type="button" disabled>Combine clusters</button>
@@ -6476,6 +6481,7 @@ window.VP = window.VP || {};
   function updateGroupBar() {
     const n = state.clusters.filter((c) => c.selected).length;
     const btn = $('#btnGroupSelected');
+    $('#btnClearClusters').disabled = state.clusters.length === 0;
     btn.disabled = n < 2;
     btn.textContent = n >= 2 ? 'Combine ' + n + ' clusters' : 'Combine clusters';
   }
@@ -7542,6 +7548,8 @@ window.VP = window.VP || {};
   let addingTerms = false;
   function updateTermSelection() {
     const n = state.termHits.filter((it) => it.selected).length;
+    $('#btnSelectAllTerms').disabled = addingTerms || n === state.termHits.length;
+    $('#btnUnselectAllTerms').disabled = addingTerms || !n;
     $('#btnAddAllOne').disabled = addingTerms || !n;
     $('#btnAddAllSep').disabled = addingTerms || !n;
   }
@@ -7632,6 +7640,7 @@ window.VP = window.VP || {};
         row.addEventListener('click', () => { pick.checked = !pick.checked; it.selected = pick.checked; updateTermSelection(); });
         box.appendChild(row);
       });
+      updateTermSelection();
     } catch (err) {
       if (request !== termSearchSeq) return;
       clear(box).appendChild(el('p', { class: 'empty', text: 'Search failed.' }));
@@ -7653,6 +7662,7 @@ window.VP = window.VP || {};
     const hits = state.termHits.filter((it) => it.selected);
     if (!hits.length) return;
     addingTerms = true;
+    updateTermSelection();
     const btns = [$('#btnAddAllOne'), $('#btnAddAllSep')];
     btns.forEach((b) => { b.disabled = true; });
     let done = 0, failed = 0;
@@ -8362,11 +8372,26 @@ window.VP = window.VP || {};
     document.querySelectorAll('#termQuickPicks .chip').forEach((c) => {
       c.addEventListener('click', () => { $('#inpTermSearch').value = c.textContent; searchTerms(); });
     });
+    const selectAllTerms = (selected) => {
+      state.termHits.forEach((it) => { it.selected = selected; });
+      document.querySelectorAll('#termResults .term-pick').forEach((pick) => { pick.checked = selected; });
+      updateTermSelection();
+    };
+    $('#btnSelectAllTerms').addEventListener('click', () => selectAllTerms(true));
+    $('#btnUnselectAllTerms').addEventListener('click', () => selectAllTerms(false));
     $('#btnAddAllOne').addEventListener('click', () => addAllHits(true));
     $('#btnAddAllSep').addEventListener('click', () => addAllHits(false));
     $('#btnGroupSelected').addEventListener('click', () => {
       groupSelected($('#inpGroupName').value);
       $('#inpGroupName').value = '';
+    });
+    $('#btnClearClusters').addEventListener('click', () => {
+      state.clusters = [];
+      state.enrich.annotated.clear();
+      $('#inpGroupName').value = '';
+      applyClusters(); recompute(); renderClusterList();
+      renderEnrichTable(); renderNetwork(); render();
+      toast('All cluster overlays cleared. Your loaded data is unchanged.', 'ok');
     });
     $('#btnSelectAllClusters').addEventListener('click', () => {
       const all = state.clusters.every((c) => c.selected);
