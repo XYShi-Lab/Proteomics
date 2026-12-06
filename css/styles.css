@@ -659,13 +659,15 @@ input[type="range"]::-moz-range-thumb {
 .term-add:hover { background: rgba(232,163,60,.16); border-color: var(--amber-d); }
 
 .results-head {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 1fr;
+  align-items: stretch;
   gap: 6px;
   margin-top: 8px;
 }
+.results-head .btn.small { padding: 5px 4px; }
 .rh-count {
-  flex: 1 1 auto;
+  grid-column: 1 / -1;
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--fg-dim);
