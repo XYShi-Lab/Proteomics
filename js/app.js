@@ -723,6 +723,7 @@ window.VP = window.VP || {};
   function renderClusterList() {
     const box = clear($('#clusterList'));
     updateGroupBar();
+    refreshTermMatchCounts();
     if (!state.clusters.length) {
       box.appendChild(el('p', { class: 'empty', text: 'No clusters yet.' }));
       return;
@@ -781,7 +782,8 @@ window.VP = window.VP || {};
         title: c.members ? c.members.join('\n') : '',
         text: c.matched + ' / ' + c.total + ' in data' +
           (c.manualGroup ? ' \u00b7 combined display group' : '') +
-          (c.muted ? ' \u00b7 greyed out' : '') + (c.source ? ' \u00b7 ' + c.source : ''),
+          (c.muted ? ' \u00b7 greyed out' : '') + (c.source ? ' \u00b7 ' + c.source : '') +
+          (c.visible && !c.matched && state.records.length ? ' · No matching proteins — nothing to plot. Check the library, organism and identifiers.' : ''),
       });
 
       row.appendChild(pick);
@@ -1751,6 +1753,17 @@ window.VP = window.VP || {};
     $('#btnAddAllSep').disabled = addingTerms || !n;
   }
 
+  function refreshTermMatchCounts() {
+    const metas = document.querySelectorAll('#termResults .term-meta');
+    state.termHits.forEach((it, i) => {
+      if (!metas[i]) return;
+      const members = { genes: it.genes, accessions: new Set() };
+      const count = it.genes && state.records.length
+        ? state.records.filter(r => memberOf(members, r)).length : null;
+      metas[i].textContent = (count == null ? '' : count + ' matching protein(s) in your data · ') + it.meta;
+    });
+  }
+
   async function searchTerms() {
     const q = $('#inpTermSearch').value.trim();
     if (!q) return;
@@ -1838,6 +1851,7 @@ window.VP = window.VP || {};
         box.appendChild(row);
       });
       updateTermSelection();
+      refreshTermMatchCounts();
     } catch (err) {
       if (request !== termSearchSeq) return;
       clear(box).appendChild(el('p', { class: 'empty', text: 'Search failed.' }));
@@ -1863,6 +1877,7 @@ window.VP = window.VP || {};
     const btns = [$('#btnAddAllOne'), $('#btnAddAllSep')];
     btns.forEach((b) => { b.disabled = true; });
     let done = 0, failed = 0;
+    const added = [];
     try {
       const genes = new Set(), accessions = new Set();
       const members = [], sources = new Set();
@@ -1875,22 +1890,26 @@ window.VP = window.VP || {};
             members.push(it.title);
             sources.add(r.source);
           } else {
-            addCluster({ name: it.title, genes: r.genes, accessions: r.accessions, total: r.total, source: r.source, members: [it.title], termId: it.key }, true);
+            added.push(addCluster({ name: it.title, genes: r.genes, accessions: r.accessions, total: r.total, source: r.source, members: [it.title], termId: it.key }, true));
           }
           done++;
           btns[asOne ? 0 : 1].textContent = done + '/' + hits.length + '\u2026';
         } catch (err) { failed++; }
       }
       if (asOne && (genes.size || accessions.size)) {
-        addCluster({
+        added.push(addCluster({
           name: done === 1 ? members[0] : 'Union of ' + done + ' selected GO terms',
           genes, accessions, total: genes.size,
           source: Array.from(sources).join('; '), members,
           manualGroup: done > 1,
-        }, true);
+        }, true));
       }
       renderClusterList();
-      toast(done + ' term(s) added' + (failed ? ', ' + failed + ' failed' : '') + '.', failed ? '' : 'ok', 'Clusters');
+      const empty = added.filter(c => !c.matched).length;
+      const noMatch = state.records.length && empty
+        ? ' ' + empty + ' cluster(s) match no proteins in your data and will not appear on the plot.' : '';
+      toast(done + ' term(s) added' + (failed ? ', ' + failed + ' failed' : '') + '.' + noMatch,
+        noMatch && empty === added.length ? 'error' : failed || noMatch ? '' : 'ok', noMatch ? 'No matching proteins' : 'Clusters');
     } finally {
       addingTerms = false;
       btns.forEach((b, i) => { b.textContent = i === 0 ? 'Combine selected' : 'Add selected'; });
