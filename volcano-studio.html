@@ -2400,8 +2400,10 @@ window.VP = window.VP || {};
     });
   }
 
-  // Collect the text of every <t> element inside a chunk of XML.
-  const T_RE = /<t(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/t>)/g;
+  // SpreadsheetML writers may use either a default namespace or an arbitrary
+  // prefix (e.g. <x:row>). Match both without rewriting literal cell text.
+  const NS = '(?:[A-Za-z_][\\w.-]*:)?';
+  const T_RE = new RegExp('<' + NS + 't(?:\\s[^>]*)?(?:\\/>|>([\\s\\S]*?)<\\/' + NS + 't\\s*>)', 'g');
   function collectText(chunk) {
     let out = '', m;
     T_RE.lastIndex = 0;
@@ -2414,9 +2416,9 @@ window.VP = window.VP || {};
     if (!xml) return out;
     // Split on item boundaries rather than DOM-parsing: shared string tables in
     // proteomics workbooks routinely run to tens of thousands of entries.
-    const parts = xml.split('</si>');
+    const parts = xml.split(new RegExp('<\\/' + NS + 'si\\s*>'));
     for (let i = 0; i < parts.length; i++) {
-      const idx = parts[i].indexOf('<si');
+      const idx = parts[i].search(new RegExp('<' + NS + 'si(?:\\s|>)'));
       if (idx < 0) continue;
       out.push(collectText(parts[i].slice(idx)));
     }
@@ -2434,10 +2436,10 @@ window.VP = window.VP || {};
     return n - 1;
   }
 
-  const ROW_RE = /<row[^>]*>([\s\S]*?)<\/row>|<row[^>]*\/>/g;
-  const CELL_RE = /<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
-  const ATTR_RE = /(\w+)="([^"]*)"/g;
-  const V_RE = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/;
+  const ROW_RE = new RegExp('<' + NS + 'row\\b[^>]*?(?:\\/>|>([\\s\\S]*?)<\\/' + NS + 'row\\s*>)', 'g');
+  const CELL_RE = new RegExp('<' + NS + 'c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/' + NS + 'c\\s*>)', 'g');
+  const ATTR_RE = /(?:^|\s)(\w+)\s*=\s*(["'])(.*?)\2/g;
+  const V_RE = new RegExp('<' + NS + 'v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + NS + 'v\\s*>');
 
   function parseSheet(xml, strings, maxRows) {
     const rows = [];
@@ -2456,8 +2458,8 @@ window.VP = window.VP || {};
           let ref = null, type = null, am;
           ATTR_RE.lastIndex = 0;
           while ((am = ATTR_RE.exec(attrs))) {
-            if (am[1] === 'r') ref = am[2];
-            else if (am[1] === 't') type = am[2];
+            if (am[1] === 'r') ref = am[3];
+            else if (am[1] === 't') type = am[3];
           }
           const ci = ref ? colIndex(ref) : cells.length;
           let value = null;
@@ -2507,30 +2509,27 @@ window.VP = window.VP || {};
     const rels = await readEntry(zip, 'xl/_rels/workbook.xml.rels');
     const relMap = new Map();
     if (rels) {
-      const re = /<Relationship\s[^>]*>/g;
-      let m;
-      while ((m = re.exec(rels))) {
-        const tag = m[0];
-        const id = /Id="([^"]+)"/.exec(tag);
-        const target = /Target="([^"]+)"/.exec(tag);
+      const doc = new DOMParser().parseFromString(rels, 'application/xml');
+      for (const tag of doc.getElementsByTagNameNS('*', 'Relationship')) {
+        const id = tag.getAttribute('Id');
+        const target = tag.getAttribute('Target');
         if (id && target) {
-          let t = decodeXml(target[1]).replace(/^\/?xl\//, '').replace(/^\//, '');
-          relMap.set(id[1], 'xl/' + t);
+          let t = target.replace(/^\/?xl\//, '').replace(/^\//, '');
+          relMap.set(id, 'xl/' + t);
         }
       }
     }
 
     const sheets = [];
     if (wb) {
-      const re = /<sheet\s[^>]*\/?>/g;
-      let m;
-      while ((m = re.exec(wb))) {
-        const tag = m[0];
-        const name = /name="([^"]*)"/.exec(tag);
-        const rid = /r:id="([^"]+)"/.exec(tag) || /relationshipId="([^"]+)"/.exec(tag);
-        const part = rid ? relMap.get(rid[1]) : null;
+      const doc = new DOMParser().parseFromString(wb, 'application/xml');
+      for (const tag of doc.getElementsByTagNameNS('*', 'sheet')) {
+        const name = tag.getAttribute('name');
+        const relation = Array.from(tag.attributes).find(a => a.localName === 'id' && a.namespaceURI);
+        const rid = relation ? relation.value : tag.getAttribute('relationshipId');
+        const part = rid ? relMap.get(rid) : null;
         sheets.push({
-          name: name ? decodeXml(name[1]) : 'Sheet ' + (sheets.length + 1),
+          name: name || 'Sheet ' + (sheets.length + 1),
           part: part || 'xl/worksheets/sheet' + (sheets.length + 1) + '.xml',
         });
       }
