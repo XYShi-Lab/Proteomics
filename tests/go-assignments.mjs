@@ -21,7 +21,7 @@ const csv = [
 ].join('\n');
 const term = 'ribosome (GO:0005840)';
 const gmt = [...Array.from({length:65}, (_,i)=>`regulation of ribosome process ${i} (GO:${String(i).padStart(7,'0')})\t\tDECOY${i}`),
-  `${term}\t\tRPS16\tRPL32`].join('\n');
+  `${term}\t\tRPS16\tRPL32`, 'preribosome (GO:0030684)\t\tNPM1\tRPS16'].join('\n');
 const session = {version:1,clusters:[
   {name:'transcription',color:'#1baf7a',shape:'square',genes:['RPS16','PRKDC','NPM1'],accessions:[],source:'60 terms'},
   {name:'nucleolus',color:'#e87ba4',shape:'triangle-down',genes:['MCM3','PCNA','PRKDC'],accessions:[],source:'legacy'},
@@ -92,6 +92,90 @@ try {
     check('saved settings preserve source term provenance and curated group identity',saved.clusters.some(c=>c.curatedGroup==='Ribosomal proteins')&&saved.clusters.some(c=>c.members?.[0]===term));
     await upload('roundtrip.json',JSON.stringify(saved));
     check('restoring settings preserves curated priority',await page.evaluate(()=>VP.state.records.every(r=>VP.plot.styleFor(r,VP.state).cluster.name===r.curatedGroup)));
+
+    const pickCluster = async name => {
+      const names = await page.locator('.cl-name').evaluateAll(els => els.map(e => e.value));
+      await page.locator('.cl-pick').nth(names.indexOf(name)).check();
+    };
+    const saveFormat = async () => {
+      const pending = page.waitForEvent('download');
+      await page.evaluate(()=>document.querySelector('#btnSaveSession').click());
+      return JSON.parse(fs.readFileSync(await (await pending).path(),'utf8'));
+    };
+    const groupAudit = () => page.evaluate(()=>VP.state.records.map(r=>({
+      original:r.curatedGroup, group:VP.plot.styleFor(r,VP.state).cluster?.name,
+      color:VP.plot.styleFor(r,VP.state).color,shape:VP.plot.styleFor(r,VP.state).shape,
+    })));
+    await page.fill('#inpTermSearch','preribosome');
+    await page.click('#btnTermSearch');
+    await page.waitForFunction(()=>VP.state.termHits.length===1 && VP.state.termHits[0].title.startsWith('preribosome'));
+    await page.locator('.term-add').click();
+    await page.waitForFunction(()=>VP.state.clusters.some(c=>c.name==='preribosome (GO:0030684)'));
+    await pickCluster(term);
+    await pickCluster('preribosome (GO:0030684)');
+    await page.fill('#inpGroupName','Ribosomal and preribosomal');
+    await page.click('#btnGroupSelected');
+    const libraryAudit=await groupAudit();
+    check('explicit library combination styles the union despite existing table categories',[0,1,5,6].every(i=>libraryAudit[i].group==='Ribosomal and preribosomal'));
+    check('library combination leaves proteins outside the selected union unchanged',[2,3,4].every(i=>libraryAudit[i].group===libraryAudit[i].original));
+    check('combined library sources retain both exact terms',await page.evaluate(()=>{const c=VP.state.clusters.find(c=>c.manualGroup);return c.members.includes('ribosome (GO:0005840)')&&c.members.includes('preribosome (GO:0030684)');}));
+
+    // Imported categories must combine by row, without leaking through aliases.
+    await upload('before-grouping.json',JSON.stringify(saved));
+    await page.waitForFunction(()=>!VP.state.clusters.some(c=>c.manualGroup));
+    await pickCluster('Ribosomal proteins');
+    await pickCluster('Ribosome biogenesis / rRNA processing');
+    await page.fill('#inpGroupName','Ribosomal machinery');
+    await page.click('#btnGroupSelected');
+    let grouped=await groupAudit();
+    check('table groups combine while original per-row categories stay intact',[0,1,5].every(i=>grouped[i].group==='Ribosomal machinery')&&grouped[0].original==='Ribosomal proteins'&&grouped[5].original==='Ribosome biogenesis / rRNA processing');
+    check('same-gene row in an unselected category is not pulled into a table combination',grouped[6].group==='Test distinct row category');
+    check('unrelated table groups are unchanged',[2,3,4].every(i=>grouped[i].group===grouped[i].original));
+    const names=await page.locator('.cl-name').evaluateAll(els=>els.map(e=>e.value));
+    const combinedRow=page.locator('.cluster').nth(names.indexOf('Ribosomal machinery'));
+    await combinedRow.locator('input[type="color"]').evaluate(e=>{e.value='#336699';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await combinedRow.locator('select[title="Marker shape"]').selectOption('diamond');
+    grouped=await groupAudit();
+    check('one color and shape apply to every row in the combined table group',[0,1,5].every(i=>grouped[i].color==='#336699'&&grouped[i].shape==='diamond'));
+    const combinedSaved=await saveFormat();
+    check('saved format preserves combined category identities and explicit display priority',combinedSaved.clusters.some(c=>c.name==='Ribosomal machinery'&&c.manualGroup&&c.curatedGroups.length===2));
+    await upload('combined-format.json',JSON.stringify(combinedSaved));
+    await page.waitForFunction(()=>VP.state.clusters.some(c=>c.name==='Ribosomal machinery'));
+    await upload('reloaded.csv',csv);
+    await page.waitForFunction(()=>VP.state.sourceName==='reloaded.csv');
+    grouped=await groupAudit();
+    check('format restore and data reload preserve combined style without recreating its source groups',[0,1,5].every(i=>grouped[i].group==='Ribosomal machinery'&&grouped[i].color==='#336699')&&await page.evaluate(()=>!VP.state.clusters.some(c=>c.curatedGroup==='Ribosomal proteins')));
+    await pickCluster('Ribosomal machinery');
+    await pickCluster('DNA repair / recombination');
+    await page.fill('#inpGroupName','Expanded group');
+    await page.click('#btnGroupSelected');
+    grouped=await groupAudit();
+    check('a combined group can be combined again without losing category membership',[0,1,4,5].every(i=>grouped[i].group==='Expanded group')&&grouped[6].group==='Test distinct row category');
+
+    await upload('before-search-combination.json',JSON.stringify(saved));
+    await page.waitForFunction(()=>!VP.state.clusters.some(c=>c.manualGroup));
+    await page.fill('#inpTermSearch','ribosome');
+    await page.click('#btnTermSearch');
+    await page.waitForFunction(()=>VP.state.termHits.length===60);
+    const hitNames=await page.locator('.term-name').allTextContents();
+    for(const name of [term,'preribosome (GO:0030684)']) await page.locator('.term-pick').nth(hitNames.indexOf(name)).check();
+    await page.click('#btnAddAllOne');
+    await page.waitForFunction(()=>VP.state.clusters.some(c=>c.manualGroup));
+    grouped=await groupAudit();
+    check('Combine selected search results creates one shared display group for just the chosen union',[0,1,5,6].every(i=>grouped[i].group==='Union of 2 selected GO terms')&&[2,3,4].every(i=>grouped[i].group===grouped[i].original));
+    const combinedLibrarySaved=await saveFormat();
+    await upload('library-combined-format.json',JSON.stringify(combinedLibrarySaved));
+    grouped=await groupAudit();
+    check('combined library priority survives saved-format restoration',[0,1,5,6].every(i=>grouped[i].group==='Union of 2 selected GO terms'));
+
+    await upload('before-mixed-combination.json',JSON.stringify(saved));
+    await page.waitForFunction(()=>!VP.state.clusters.some(c=>c.manualGroup));
+    await pickCluster(term);
+    await pickCluster('DNA replication factors');
+    await page.fill('#inpGroupName','Mixed sources');
+    await page.click('#btnGroupSelected');
+    grouped=await groupAudit();
+    check('library and table groups can combine while other categories stay unchanged',[0,1,2,3,6].every(i=>grouped[i].group==='Mixed sources')&&[4,5].every(i=>grouped[i].group===grouped[i].original));
 
     // Uncurated rows still use explicit order, which can now be changed in the UI.
     await upload('uncurated.csv','Gene names,Fold change ratio,P value\nPRKDC,2,0.001');
