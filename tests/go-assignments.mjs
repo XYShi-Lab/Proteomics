@@ -21,7 +21,7 @@ const csv = [
 ].join('\n');
 const term = 'ribosome (GO:0005840)';
 const gmt = [...Array.from({length:65}, (_,i)=>`regulation of ribosome process ${i} (GO:${String(i).padStart(7,'0')})\t\tDECOY${i}`),
-  `${term}\t\tRPS16\tRPL32`, 'preribosome (GO:0030684)\t\tNPM1\tRPS16'].join('\n');
+  `${term}\t\tRPS16\tRPL32`, 'preribosome (GO:0030684)\t\tNPM1\tRPS16', 'Transcription complex fixture A\t\tJUN', 'Transcription complex fixture B\t\tFOS', 'Repair fixture\t\tPRKDC'].join('\n');
 const session = {version:1,clusters:[
   {name:'transcription',color:'#1baf7a',shape:'square',genes:['RPS16','PRKDC','NPM1'],accessions:[],source:'60 terms'},
   {name:'nucleolus',color:'#e87ba4',shape:'triangle-down',genes:['MCM3','PCNA','PRKDC'],accessions:[],source:'legacy'},
@@ -198,6 +198,23 @@ try {
     await page.locator('.term-add').click();
     await page.waitForFunction(()=>VP.state.clusters.length===1);
     check('clusters can be added again after clearing',await page.locator('#btnClearClusters').isEnabled());
+
+    await page.fill('#inpTermSearch','Transcription complex fixture');
+    await page.click('#btnTermSearch');
+    await page.waitForFunction(()=>VP.state.termHits.length===2);
+    check('library search previews zero dataset matches', (await page.locator('.term-meta').allTextContents()).every(t=>t.startsWith('0 matching protein(s)')));
+    await page.click('#btnSelectAllTerms');
+    await page.click('#btnAddAllOne');
+    await page.waitForFunction(()=>VP.state.clusters.length===2);
+    check('zero-overlap second cluster explains why it is absent from the plot',(await page.locator('.cluster-meta').last().textContent()).includes('No matching proteins — nothing to plot'));
+    check('bulk-add reports no matching proteins instead of generic success',(await page.locator('#toasts').textContent()).includes('will not appear on the plot'));
+    await page.fill('#inpTermSearch','Repair fixture');
+    await page.click('#btnTermSearch');
+    await page.waitForFunction(()=>VP.state.termHits.length===1);
+    check('library search previews actual matching rows',(await page.locator('.term-meta').textContent()).startsWith('1 matching protein(s)'));
+    await page.locator('.term-add').click();
+    await page.waitForFunction(()=>VP.state.clusters.length===3);
+    check('a subsequent matching cluster appears alongside the first cluster',await page.evaluate(()=>VP.plot.visibleClusters(VP.state).some(c=>c.name==='Repair fixture')&&VP.plot.visibleClusters(VP.state).some(c=>c.name.startsWith('preribosome'))&&VP.plot.styleFor(VP.state.records.find(r=>r.genes.includes('PRKDC')),VP.state).cluster.name==='Repair fixture'));
 
     // Uncurated rows still use explicit order, which can now be changed in the UI.
     await upload('uncurated.csv','Gene names,Fold change ratio,P value\nPRKDC,2,0.001');
