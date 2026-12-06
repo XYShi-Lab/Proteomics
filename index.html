@@ -387,12 +387,12 @@
       <h3 class="sub">Active clusters</h3>
       <div class="group-bar">
         <input type="text" id="inpGroupName" placeholder="Group name (optional)">
-        <button class="btn small" id="btnGroupSelected" type="button" disabled>Group</button>
+        <button class="btn small" id="btnGroupSelected" type="button" disabled>Combine clusters</button>
         <button class="btn small ghost" id="btnSelectAllClusters" type="button">All</button>
       </div>
-      <p class="hint">Tick two or more clusters and press <b>Group</b> to merge them into one entry sharing a single colour, shape and legend label.</p>
+      <p class="hint">Tick two or more active clusters, enter a group name, and press <b>Combine clusters</b>. For example, combine preribosome and ribosome, then set the new row’s colour and marker shape. Library terms and imported table groups can both be combined; original table categories are preserved.</p>
       <div class="clusterlist" id="clusterList"><p class="empty">No clusters yet.</p></div>
-      <p class="hint">Curated table groups take priority. For other overlapping groups, the first visible group supplies the color; use ↑ / ↓ to set that order. Membership in all groups is retained.</p>
+      <p class="hint">An explicitly combined group controls its members’ colour and shape. Otherwise, curated table groups take priority over GO overlays. For overlapping groups at the same priority, use ↑ / ↓ to choose which style is shown. Original table categories and selected source terms are retained.</p>
       <div class="notice soft" id="clusterOverlapNotice" hidden></div>
 
       <h3 class="sub">Cluster legend</h3>
