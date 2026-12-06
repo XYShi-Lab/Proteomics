@@ -4,6 +4,7 @@
 node tests/run.mjs            # headless
 node tests/run.mjs --headed   # watch it
 node tests/go-assignments.mjs # GO selection, curated categories, UniProt paging
+node tests/xlsx-import.mjs   # prefixed/default XML namespaces and workbook upload
 ```
 
 Needs Playwright with Chromium:
@@ -47,6 +48,13 @@ private table against a saved figure's settings without committing those inputs.
 
 Both suites accept `PLAYWRIGHT_MODULE` (an installed module's path) and
 `PLAYWRIGHT_CHANNEL=chrome` to use an existing local test runtime.
+
+The XLSX suite exercises compressed workbooks with default and prefixed XML
+namespaces, custom sheet part paths, shared/inline/rich text, sparse cells, and
+automatic selection of the data sheet. It uploads through the real file input
+in both app builds. `CURATED_XLSX_PATH` optionally checks the private 241-row
+protein workbook without including it in the repository. This suite accepts
+the same Playwright environment variables.
 
 ## Writing more
 
